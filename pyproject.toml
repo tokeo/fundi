@@ -53,5 +53,8 @@ include-package-data = true
 [tool.setuptools.package-data]
 "tokeo" = ["**/*.md"]
 
+[tool.setuptools.exclude-package-data]
+"*" = ["**/__pycache__/*", "**/*.pyc"]
+
 [tool.setuptools.dynamic]
 version = {attr = "tokeo.core.ai.fundi.get_version"}
