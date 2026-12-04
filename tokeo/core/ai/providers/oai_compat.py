@@ -19,7 +19,7 @@ expansion, or the encrypted vault) without anything special here.
 
 import json
 
-import httpx
+import httpx2
 
 from tokeo.core.utils.validate import is_filled_str
 from tokeo.core.ai import TokeoAiError, TokeoAiProvider, TokeoAiChatResult, TokeoAiToolCall, TokeoAiUsage
@@ -30,7 +30,7 @@ class TokeoAiOaiCompatProvider(TokeoAiProvider):
     Provider for any OpenAI-compatible chat-completions endpoint.
 
     Resolved from a profile whose ```type``` is ```oai_compat```. The profile
-    options carry the connection options; a fresh ```httpx.Client``` is built
+    options carry the connection options; a fresh ```httpx2.Client``` is built
     per call, so the provider keeps no per-call state and is safe to reuse.
 
     ### Notes
@@ -121,13 +121,13 @@ class TokeoAiOaiCompatProvider(TokeoAiProvider):
         url = f'{base_url.rstrip("/")}/chat/completions'
         try:
             # a per-call client: no shared state, closed when the call ends
-            with httpx.Client(timeout=timeout) as client:
+            with httpx2.Client(timeout=timeout) as client:
                 response = client.post(url, json=body, headers=headers)
-        except httpx.ConnectError as err:
+        except httpx2.ConnectError as err:
             raise TokeoAiError(f'oai_compat endpoint not reachable at {base_url!r}: {err}')
-        except httpx.TimeoutException as err:
+        except httpx2.TimeoutException as err:
             raise TokeoAiError(f'oai_compat request to {base_url!r} timed out after {timeout}s: {err}')
-        except httpx.HTTPError as err:
+        except httpx2.HTTPError as err:
             raise TokeoAiError(f'oai_compat transport error against {base_url!r}: {err}')
 
         if response.status_code >= 400:

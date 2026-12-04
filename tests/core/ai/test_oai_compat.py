@@ -6,13 +6,13 @@ break: the mapping from a chat-completions reply into a ```TokeoAiChatResult```
 (text, tool calls with JSON-string arguments, usage, finish reason, reasoning), and
 the error behaviour (unreachable endpoint and non-2xx status become a clear
 ```TokeoAiError```, not a transport traceback). No network and no server: an
-```httpx.MockTransport``` answers every request, injected by patching the client the
-provider builds per call.
+```httpx2.MockTransport``` answers every request, injected by patching the client
+the provider builds per call.
 """
 
 import json
 
-import httpx
+import httpx2
 import pytest
 
 from tokeo.core.ai import TokeoAiError
@@ -23,16 +23,16 @@ _PROFILE = {'type': 'oai_compat', 'model': 'qwen2.5', 'options': {'base_url': 'h
 
 
 def _make_provider(handler, monkeypatch):
-    # patch httpx.Client so the provider's per-call client routes through a
+    # patch httpx2.Client so the provider's per-call client routes through a
     # MockTransport running ```handler```; the real .post path is exercised,
     # only the socket is replaced
-    original = httpx.Client
+    original = httpx2.Client
 
     def make_client(*args, **kw):
-        kw['transport'] = httpx.MockTransport(handler)
+        kw['transport'] = httpx2.MockTransport(handler)
         return original(*args, **kw)
 
-    monkeypatch.setattr(httpx, 'Client', make_client)
+    monkeypatch.setattr(httpx2, 'Client', make_client)
     return TokeoAiOaiCompatProvider(None)
 
 
@@ -40,7 +40,7 @@ def test_oai_compat_maps_text_and_usage(monkeypatch):
     """Text 'hello there', finish 'stop', 7 total tokens fill TokeoAiChatResult."""
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 'choices': [{'message': {'content': 'hello there'}, 'finish_reason': 'stop'}],
@@ -61,7 +61,7 @@ def test_oai_compat_maps_tool_calls_with_json_string_args(monkeypatch):
     """Tool call call_abc to calc maps with its JSON-string arguments as dict."""
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 'choices': [
@@ -94,7 +94,7 @@ def test_oai_compat_tolerates_malformed_tool_arguments(monkeypatch):
     """Tool arguments 'not json' are kept as they came, for the loop to refuse."""
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={'choices': [{'message': {'tool_calls': [{'id': 'x', 'function': {'name': 't', 'arguments': 'not json'}}]}}]},
         )
@@ -109,7 +109,7 @@ def test_oai_compat_keeps_reasoning_apart(monkeypatch):
     """Reasoning 'because' lands in reasoning, apart from the text 'answer'."""
 
     def handler(request):
-        return httpx.Response(200, json={'choices': [{'message': {'content': 'answer', 'reasoning': 'because'}}]})
+        return httpx2.Response(200, json={'choices': [{'message': {'content': 'answer', 'reasoning': 'because'}}]})
 
     provider = _make_provider(handler, monkeypatch)
     result = provider.chat([{'role': 'user', 'content': 'hi'}], _PROFILE)
@@ -123,7 +123,7 @@ def test_oai_compat_sends_tools_and_auth_only_when_present(monkeypatch):
     def handler(request):
         seen_request['auth'] = request.headers.get('Authorization')
         seen_request['body'] = json.loads(request.content)
-        return httpx.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
+        return httpx2.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
 
     # with a key and tools, both must travel
     profile = {'model': 'm', 'options': {'base_url': 'http://x/v1', 'key': 'secret-token'}}
@@ -141,7 +141,7 @@ def test_oai_compat_omits_auth_and_tools_when_absent(monkeypatch):
     def handler(request):
         seen_request['auth'] = request.headers.get('Authorization')
         seen_request['body'] = json.loads(request.content)
-        return httpx.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
+        return httpx2.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
 
     provider = _make_provider(handler, monkeypatch)
     provider.chat([{'role': 'user', 'content': 'hi'}], _PROFILE)
@@ -153,7 +153,7 @@ def test_oai_compat_unreachable_endpoint_raises_clear_error(monkeypatch):
     """A refused connection raises TokeoAiError 'not reachable'."""
 
     def handler(request):
-        raise httpx.ConnectError('connection refused')
+        raise httpx2.ConnectError('connection refused')
 
     provider = _make_provider(handler, monkeypatch)
     with pytest.raises(TokeoAiError) as err_info:
@@ -165,7 +165,7 @@ def test_oai_compat_http_error_status_raises_with_excerpt(monkeypatch):
     """A 401 reply raises TokeoAiError naming 'HTTP 401'."""
 
     def handler(request):
-        return httpx.Response(401, text='unauthorized: bad key')
+        return httpx2.Response(401, text='unauthorized: bad key')
 
     provider = _make_provider(handler, monkeypatch)
     with pytest.raises(TokeoAiError) as err_info:
@@ -188,7 +188,7 @@ def test_oai_compat_sends_profile_model_params(monkeypatch):
 
     def handler(request):
         seen_request['body'] = json.loads(request.content)
-        return httpx.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
+        return httpx2.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
 
     profile = {'model': 'm', 'options': {'base_url': 'http://x/v1'}, 'model_params': {'temperature': 0.2, 'top_p': 0.9}}
     provider = _make_provider(handler, monkeypatch)
@@ -205,7 +205,7 @@ def test_oai_compat_call_params_override_profile(monkeypatch):
 
     def handler(request):
         seen_request['body'] = json.loads(request.content)
-        return httpx.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
+        return httpx2.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
 
     profile = {'model': 'm', 'options': {'base_url': 'http://x/v1'}, 'model_params': {'temperature': 0.2, 'top_p': 0.9}}
     provider = _make_provider(handler, monkeypatch)
@@ -221,7 +221,7 @@ def test_oai_compat_model_param_overrides_profile_model(monkeypatch):
 
     def handler(request):
         seen_request['body'] = json.loads(request.content)
-        return httpx.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
+        return httpx2.Response(200, json={'choices': [{'message': {'content': 'ok'}}]})
 
     profile = {'model': 'from-profile', 'options': {'base_url': 'http://x/v1'}}
     provider = _make_provider(handler, monkeypatch)
@@ -236,7 +236,7 @@ def test_oai_compat_maps_refusal(monkeypatch):
     """Refusal 'I cannot help with that' lands in refusal; text stays ''."""
 
     def handler(request):
-        return httpx.Response(200, json={'choices': [{'message': {'refusal': 'I cannot help with that'}, 'finish_reason': 'stop'}]})
+        return httpx2.Response(200, json={'choices': [{'message': {'refusal': 'I cannot help with that'}, 'finish_reason': 'stop'}]})
 
     provider = _make_provider(handler, monkeypatch)
     result = provider.chat([{'role': 'user', 'content': 'hi'}], _PROFILE)
@@ -249,7 +249,7 @@ def test_oai_compat_maps_system_fingerprint(monkeypatch):
     """system_fingerprint 'fp_abc123' is mapped onto the TokeoAiChatResult."""
 
     def handler(request):
-        return httpx.Response(200, json={'system_fingerprint': 'fp_abc123', 'choices': [{'message': {'content': 'ok'}}]})
+        return httpx2.Response(200, json={'system_fingerprint': 'fp_abc123', 'choices': [{'message': {'content': 'ok'}}]})
 
     provider = _make_provider(handler, monkeypatch)
     result = provider.chat([{'role': 'user', 'content': 'hi'}], _PROFILE)
